@@ -806,26 +806,52 @@ shinyApp(ui, server)
 
 **1**. Click "Reset to defaults", then click "Single adult, health + substance". Which service does the app recommend, what is its predicted reentry, and how clear is it which service is most appropriate?
 
+- The app recommended Transitional Housing. Its predicted reentry is 67.2%. The app labels this a **clear signal** because TH had the lowest reentry in 81% of the 1,000 posterior draws.
+
 **2.** Now click **"Family, not eligible"**. Is the recommended service the same as in Question 1? Name two household characteristics that differ between the two presets and that might explain the change.
+
+- No it is not the same. Two household characteristics differ between the two would be Children and Comorbidity. Household would has two kids so it is a family. Household has no disabling conditions and no drug problems.
 
 **3.** Click **"Family at risk (eligible)"**. Which service is recommended? Why is Homelessness Prevention shown for this household but not for the first two?
 
+- This recommended the Homelessness Prevention. It only shows for this family because they still have a house and are about to lose it, making them eligible for it.
+
 **4.** Start from the "Single adult, health + substance" preset and change **one** thing (for example, turn off the drug abuse checkbox or raise income). Report what changed in the recommendation, the predicted reentry, and the "chance it is best."
+
+- Fro this question, I turned off the Disabling condition. Recommended is **Too close to call. Slight edge: Rapid Re-Housing.** The predicted reentry is 68.4%. The “chance it is best” dropped from **81%** for TH to **52%** for RRH, which is basically a coin flip.
 
 **5.** In the "Predicted reentry" table, pick one service and interpret its 95% interval in a sentence a program director would understand.
 
+- I am using my answer from question 4. My best guess is that there is about 68.4% households like this would need help again within 2 years if they got Rapid Re-housing. Its very likely with somewhere between 58.1% to 78.1%
+
 **6.** Reset to default. Look at the density plot on the "Predicted reentry" tab. What does it mean when two curves overlap a lot?
+
+- When two curves overlap a lot, which means the model expects about the same result from both services. It can't confidently say one is better than the other, so either could work.
 
 **7.** Explain the difference between "Predicted reentry" and "Chance it is best."
 
+- **Predicted reentry** is how likely a household is to need homeless services again within 2 years under a service.
+
+- **chance it is best** is compares the services.
+
 8.Click "Single adult, health + substance." The app recommends Transitional Housing and shows a Cost note.
 
-a. In your own words, what does the cost note say?
+a.  In your own words, what does the cost note say?
 
-b. Using the table on the "Predicted reentry" tab, compare Transitional Housing with Rapid Re-Housing. How much more does TH cost per household, and how much lower is its predicted reentry?
+    - it is saying that Rapid Re-Housing is about \$613 less per household than Transitional Housing and the data can't rule out that it works about as well.
 
-c. Suppose a program serves 100 households like this one. About how much extra would it spend on TH instead of RRH, and about how many fewer households would return to services? Divide to get the approximate cost per avoided reentry.
+b.  Using the table on the "Predicted reentry" tab, compare Transitional Housing with Rapid Re-Housing. How much more does TH cost per household, and how much lower is its predicted reentry?
 
-d. Would you recommend the cheaper service? Explain using both the cost and the 95% interval for the difference (hint: look at the "Which is best?" tab).
+    - Transitional Housing costs \$613 more per household than Rapid Re-Housing. Its predicted reentry is about 4.7 percentage points lower.
+
+c.  Suppose a program serves 100 households like this one. About how much extra would it spend on TH instead of RRH, and about how many fewer households would return to services? Divide to get the approximate cost per avoided reentry.
+
+    - \$613 \* 100 = \$61,300. In return, about 4.7 (5 fewer households**)** would end up needing help again. \$61,300 / 4.7, gives about \$13,000 per avoided reentry.
+
+d.  Would you recommend the cheaper service? Explain using both the cost and the 95% interval for the difference (hint: look at the "Which is best?" tab).
+
+    - Yes, I would recommend the cheaper service which is Rapid Re-housing. Firstly, it costs about \$613 less per household. Second, the 95% interval for the difference is −4.7 to +15.6 percentage points (it includes zero). Therefore, the traditional housing might look a little better, but choosing Rapid Re-housing makes more sense.
 
 **9.** On the "Households like this" tab, compare the curve for your household with the group average. Why is the group curve narrower, and what does the dashed line at zero tell you?
+
+- The group curve is narrower because it’s averaging a lot of households instead of just one household. The dashed line at zero is a tie line between the two services. The curves are mostly on the left side, which favors Transitional Housing, but they land on both sides of the line, so we can’t be 100% sure which one is better.

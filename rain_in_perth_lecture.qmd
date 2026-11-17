@@ -78,7 +78,8 @@ weather %>%
 Fit a naive bayes classification model with all the available data as features and evaluate performance. Call it nb_class_model_all
 
 ```{r}
-nb_class_model_all <- naiveBayes(raintomorrow ~ ., weather)
+nb_class_model_all <- naiveBayes(raintomorrow ~ ., 
+                                 data = weather %>% select(-predicted_rain))
 ```
 
 ```{r}
@@ -96,13 +97,11 @@ weather %>%
   adorn_ns
 ```
 
-```{r}
-
-```
-
 ### What does this model tell us and not tell us?
 
-- 
+- This model tells us what kind of weather usually comes before rain in Perth. It also tells us how good the model is at guessing: it called about 9 out of 10 dry days right and about 6 out of 10 rainy days right, for 84.5% overall.
+
+- It doesn't tell us how much each clue changes the chance of rain because it only gives a yes or no answer. It doesn’t tell us how it would do on new days, because we tested it on the same days it learned from.
 
 ### Logistic Regression
 
