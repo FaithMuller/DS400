@@ -1,0 +1,323 @@
+---
+title: "What Ocean Conditions Predict Fishing in the Marshall Islands?"
+format: html
+editor: visual
+---
+
+# Research question:
+
+What ocean conditions (water depth, distance to port, sea surface temperature, and dissolved oxygen) help predict where fishing vessels fish in the Marshall Islands' ocean area (EEZ), based on average yearly fishing from 2017 to 2025?
+
+# Hypothesis:
+
+I think vessels fish more in areas with warmer water and areas close to port, because tuna gather in warm water and vessels save fuel by fishing close by.
+
+# Setup:
+
+```{r}
+#| message: false
+#| warning: false
+
+library(rstanarm)
+library(bayesplot)
+library(oceandatr)
+library(sf)
+library(terra)
+library(tidyverse)
+library(tidyterra)
+library(broom.mixed)
+```
+
+# Data
+
+## Study area
+
+This chunk sets up the study area by tracing the outline of the Marshall Islands' ocean area (EEZ), with the map centered on the Marshall Islands. It lays a checkerboard over the ocean, where each square is 25 km wide, so I can compare fishing and ocean conditions square by square. It also draws a zone about 22 km around each island and atoll, which I remove later.
+
+```{r}
+rmi <- get_boundary(name = "Marshall Islands")
+
+rmi_proj <- "+proj=cea +lon_0=167 +lat_ts=9 +datum=WGS84 +units=m +no_defs"
+
+rmi_grid <- get_grid(rmi, resolution = 25000, crs = rmi_proj)
+
+rmi_12nm <- get_boundary(name = "Marshall Islands", type = "12nm") |>
+  st_transform(rmi_proj)
+```
+
+## Fishing efforts
+
+The map shows the average fishing effort per year from 2017 to 2025. Vessels fish the most in the south and in an area east of the middle islands, and the least in the north. I removed the squares near the islands because boats there are usually parked or moving slowly into the harbor, and the tracker might wrongly count them as fishing.
+
+```{r}
+fishing_effort <- get_gfw(rmi_grid,
+                          start_year = 2017,
+                          end_year = 2025,
+                          group_by = "location",
+                          summarise = "mean_total_annual_effort")
+
+# Remove nearshore areas (within 12 nm)
+fishing_effort <- mask(fishing_effort, mask = rmi_12nm, inverse = TRUE)
+
+plot(log(fishing_effort + 1), main = "Average yearly fishing effort (log scale)")
+```
+
+## Ocean conditions (predictors)
+
+```{r}
+# Seafloor depth
+bathy <- get_bathymetry(spatial_grid = rmi_grid,
+                        classify_bathymetry = FALSE)
+```
+
+This chunk gets the depth of the ocean floor in each square. The numbers are negative because they are below sea level.
+
+```{r}
+library(rnaturalearth)
+
+# World ports from Natural Earth
+ports <- ne_download(scale = 10, type = "ports", category = "cultural",
+                     returnclass = "sf") |>
+  st_transform(rmi_proj)
+
+# Add regional ports that Natural Earth is missing (approximate locations)
+extra_ports <- data.frame(
+  name = c("Majuro", "Ebeye", "Pohnpei", "Kosrae", "Tarawa"),
+  lon  = c(171.38, 167.74, 158.21, 162.96, 172.93),
+  lat  = c(7.10, 8.78, 6.96, 5.35, 1.36)
+) |>
+  st_as_sf(coords = c("lon", "lat"), crs = 4326) |>
+  st_transform(rmi_proj)
+
+# Combine both lists of ports
+all_ports <- st_sf(geometry = c(st_geometry(ports), st_geometry(extra_ports)))
+
+# Distance from each grid square to the nearest port, in km
+dist_port <- distance(rmi_grid, vect(all_ports)) / 1000
+dist_port <- mask(dist_port, rmi_grid)
+names(dist_port) <- "dist_ports"
+
+plot(dist_port, main = "Distance to nearest port (km)")
+```
+
+This chunk measures how far each square is from the nearest port. I couldn't use oceandatr like I planned, because the usual port website was down for maintenance, so I used a world port list from Natural Earth. I had to add five ports by hand (Majuro, Ebeye, Pohnpei, Kosrae, and Tarawa) because the list was missing the nearby ports. The map is dark near Majuro and Ebeye (close) and brighter farther away, up to about 1,000 km in the far north.
+
+```{r}
+# Ocean conditions (temperature, oxygen, and more)
+enviro_data <- get_enviro_zones(rmi_grid,
+                                enviro_zones = FALSE)
+
+names(enviro_data)
+```
+
+This chunk downloads 11 ocean conditions, but I only use 2: mean temperature (how warm the water is on average) and dissolved oxygen (how much oxygen is in the water). I picked these because tuna gather in warm water, fish need oxygen, and these are the same two used in the oceandatr fishing tutorial.
+
+## Combining the data
+
+```{r}
+# Stack all the layers together
+model_data <- c(fishing_effort,
+                bathy,
+                dist_port,
+                enviro_data[[c("Mean_temp", "Dissolved_oxygen")]]) |>
+  mask(rmi_12nm, inverse = TRUE)
+
+# Turn the maps into a table (one row per square)
+model_df <- model_data |>
+  as.data.frame(xy = TRUE, na.rm = TRUE)
+
+# Log of fishing hours (the outcome)
+model_df <- model_df |>
+  mutate(log_effort = log(mean_total_annual_effort + 1))
+
+head(model_df)
+nrow(model_df)
+
+# Save it, so you don't have to re-download everything
+write_csv(model_df, "rmi_model_data.csv")
+```
+
+I stacked the fishing map and the four ocean condition maps and turned them into one table, where each row is one 25 km square and each column describes that square (location, fishing hours, depth, distance to port, temperature, and oxygen). I used log(fishing hours + 1) as the outcome, because a few squares have much more fishing than the rest, and log evens out the numbers so the model fits better. My model includes the 2,507 grid squares with recorded fishing. 
+
+# Exploring the data
+
+```{r}
+#| fig-width: 9
+#| fig-height: 6
+
+summary(model_df[, c("log_effort", "bathymetry", "dist_ports",
+                     "Mean_temp", "Dissolved_oxygen")])
+
+model_df |>
+  pivot_longer(c(bathymetry, dist_ports, Mean_temp, Dissolved_oxygen),
+               names_to = "condition", values_to = "value") |>
+  ggplot(aes(x = value, y = log_effort)) +
+  geom_point(alpha = 0.2) +
+  geom_smooth(method = "lm", color = "red") +
+  facet_wrap(~ condition, scales = "free_x") +
+  labs(x = "Ocean condition", y = "log(fishing hours + 1)",
+       title = "Fishing effort vs. each ocean condition") +
+  theme_minimal()
+```
+
+In these plots, each dot is one square. A red line going up means more of that condition goes with more fishing, and a line going down means more of that condition goes with less fishing. The lines for temperature and depth go up, while the lines for distance to port and oxygen go down. These plots look at each condition by itself. The model looks at all four together, so some effects (like oxygen and depth) can turn out different in the model.
+
+```{r}
+model_df <- model_df |>
+  mutate(depth_s = as.numeric(scale(bathymetry)),
+         port_s  = as.numeric(scale(dist_ports)),
+         temp_s  = as.numeric(scale(Mean_temp)),
+         oxy_s   = as.numeric(scale(Dissolved_oxygen)))
+
+summary(model_df[, c("depth_s", "port_s", "temp_s", "oxy_s")])
+```
+
+The four predictors use different units: depth in meters, distance in km, and temperature in °C. Standardizing puts them all on the same ruler, where 0 means an average square and +1 means one typical step above average. This lets me compare which condition matters most.
+
+# Bayesian model:
+
+```{r}
+fishing_model <- stan_glm(
+  log_effort ~ depth_s + port_s + temp_s + oxy_s,
+  data = model_df,
+  family = gaussian,
+  prior_intercept = normal(1.5, 0.5),
+  prior = normal(0, 1),
+  prior_aux = exponential(1),
+  chains = 4, iter = 5000*2, seed = 84735
+)
+```
+
+I used Bayesian linear regression to predict the amount of fishing in each square (log of fishing hours) from the 4 ocean conditions, to see which conditions help explain where vessels fish in the RMI. For the slopes, I chose a prior centered at 0, which means no effect. I did this because I didn't want to force my hypothesis into the model, I wanted it to let the data decide. The intercept (1.45) is the expected fishing in an average square, where all four conditions are at their average. That's about 3.3 fishing hours per year.
+
+```{r}
+#| fig-width: 10
+#| fig-height: 6
+
+mcmc_trace(fishing_model, size = 0.1) +
+  scale_x_continuous(breaks = c(0, 2500, 5000))
+
+# Do the 4 chains agree?
+mcmc_dens_overlay(fishing_model)
+
+# R-hat should be close to 1, and effective sample size ratio not too small
+rhat(fishing_model)
+neff_ratio(fishing_model)
+```
+
+The trace plots look like "fuzzy caterpillars," the 4 chains overlap, and all R-hat values are about 1. This means all 4 chains agree, so I can trust the results.
+
+# Results
+
+```{r}
+#| fig-width: 8
+#| fig-height: 5
+
+# Posterior summary with 95% credible intervals
+tidy(fishing_model, effects = c("fixed", "aux"),
+     conf.int = TRUE, conf.level = 0.95)
+
+# Plot of each effect's posterior
+mcmc_areas(fishing_model, pars = c("depth_s", "port_s", "temp_s", "oxy_s"),
+           prob = 0.95) +
+  geom_vline(xintercept = 0, linetype = "dashed") +
+  labs(title = "Posterior effects of ocean conditions on fishing effort",
+       x = "Change in log(fishing hours + 1) per 1 SD increase")
+
+# Probability that each effect supports the hypothesis
+posterior <- as.data.frame(fishing_model)
+posterior |>
+  summarise(prob_port_negative = mean(port_s < 0),
+            prob_temp_positive = mean(temp_s > 0))
+```
+
+Warmer waters had the biggest effect: the warmer squares had more fishing activity. Though spots far from part had about 22% less fishing. Oxygen looked like it helped, but I can't really trust that. Depth didn't matter. My guess was right, and the model is more than 99.99% sure.
+
+## Posterior predictive check:
+
+```{r}
+pp_check(fishing_model, nreps = 50) +
+  labs(x = "log(fishing hours + 1)",
+       title = "Posterior predictive check")
+```
+
+In this check, the model makes fake data 50 times, and I compare it to the real data. The dark line is the real data, and the light lines are the fake data. They don't match well. The real data has a big spike of squares with just a little fishing, but the model only makes one smooth hill, and it sometimes guesses negative fishing, which can't happen. So the model is good at showing which conditions push fishing up or down, but not at guessing exact amounts.
+
+## Prior sensitivity check
+
+```{r}
+# Same model, but with informed priors on the slopes
+fishing_model_informed <- update(
+  fishing_model,
+  prior = normal(location = c(0, -0.5, 0.5, 0),
+                 scale    = c(1,  0.5, 0.5, 1))
+)
+
+# Compare the two models side by side
+weak <- broom.mixed::tidy(fishing_model, conf.int = TRUE) |>
+  mutate(prior = "Weak")
+informed <- broom.mixed::tidy(fishing_model_informed, conf.int = TRUE) |>
+  mutate(prior = "Informed")
+
+bind_rows(weak, informed) |>
+  select(prior, term, estimate, conf.low, conf.high) |>
+  arrange(term, prior)
+```
+
+I tried running the model again with a starting guess that matches my hypothesis, and the answers barely changed. It means that my results came from the data, not from my guess.
+
+## Prediction map
+
+```{r}
+#| fig-width: 12
+#| fig-height: 4
+
+# 1,000 posterior predictions of the average fishing in each square
+preds <- posterior_epred(fishing_model, draws = 1000)
+
+# Average prediction and uncertainty (standard deviation) for each square
+model_df <- model_df |>
+  mutate(pred_mean = colMeans(preds),
+         pred_sd   = apply(preds, 2, sd))
+
+# Turn the table back into maps
+pred_rast <- rast(model_df[, c("x", "y", "log_effort", "pred_mean", "pred_sd")],
+                  type = "xyz", crs = rmi_proj)
+names(pred_rast) <- c("Real fishing", "Predicted fishing", "Uncertainty (SD)")
+
+# Map real vs. predicted, plus uncertainty
+plot(pred_rast, nc = 3)
+```
+
+The map models correctly predicted more fishing in the warm south and less in the north. It missed a busy spot east of the middle island, so I am guessing something like currents or food for tuna, might bring boats there.
+
+## Discussion and conclusion:
+
+Vessels in the Marshall Islands fish more in warm waters and closer to port. This matters to me because tuna fishing is one of my countrys main ways of making money.
+
+Limitations:
+
+- Warm water and oxygen almost always go together, so the model can't tell them apart very well. That's probably why oxygen looked helpful, and the warm water effect might be too big.
+
+- I left out squares with no fishing.
+
+- The model can't guess exact amounts, and it sometimes guesses negative fishing.
+
+- Squares next to each other are alike, so the model might be a little too sure.
+
+- The port website was down, so I had to use a backup.
+
+Future work:
+
+- Add the squares that were left out
+
+- Add more ocean conditions like ocean currents or El Niño years.
+
+# References
+
+1.  Global Fishing Watch. <https://globalfishingwatch.org>
+2.  Kroodsma et al. (2018). Tracking the global footprint of fisheries. *Science*. <https://mail.tunaresearch.org/reprints/Science_Kroodsma_et_al_2018.pdf>
+3.  Flower & Burns. Predicting fishing effort in Micronesia (oceandatr tutorial). <https://emlab-ucsb.github.io/oceandatr/articles/fishing_prediction.html>
+4.  Johnson, Ott & Dogucu. *Bayes Rules!* <https://www.bayesrulesbook.com>
+5.  Wu et al. Spatially varying coefficients improve discrete choice models for tuna purse seine fisheries in the Western–Central Pacific. *ICES Journal of Marine Science*. <https://repository.library.noaa.gov/view/noaa/71287/noaa_71287_DS1.pdf>
+6.  Natural Earth, ports dataset. <https://www.naturalearthdata.com>
