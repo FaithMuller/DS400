@@ -6,11 +6,11 @@ editor: visual
 
 # Research question:
 
-What ocean conditions (water depth, distance to port, sea surface temperature, and dissolved oxygen) help predict where fishing vessels fish in the Marshall Islands' ocean area (EEZ), based on average yearly fishing from 2017 to 2025?
+What ocean conditions (water depth, distance to port, sea surface temperature, and dissolved oxygen) help predict where fishing efforts happen in the Marshall Islands' ocean area (EEZ), based on average yearly fishing from 2017 to 2025?
 
 # Hypothesis:
 
-I think vessels fish more in areas with warmer water and areas close to port, because tuna gather in warm water and vessels save fuel by fishing close by.
+I think fish efforts more in areas with warmer water and areas close to port, because tuna gather in warm water and vessels save fuel by fishing close by.
 
 # Setup:
 
@@ -231,7 +231,7 @@ posterior |>
             prob_temp_positive = mean(temp_s > 0))
 ```
 
-Warmer waters had the biggest effect: the warmer squares had more fishing activity. Though spots far from part had about 22% less fishing. Oxygen looked like it helped, but I can't really trust that. Depth didn't matter. My guess was right, and the model is more than 99.99% sure.
+Temperature had the strongest relationship with fishing effort of the 4 variables. There is a 95% probability that for every one unit increase in temperature, we see between a 0.95 and 1.12 increase in log fishing effort units. This supports my hypothesis on the positive correlation between temperature and fishing effort.
 
 ## Posterior predictive check:
 
@@ -270,30 +270,57 @@ I tried running the model again with a starting guess that matches my hypothesis
 
 ```{r}
 #| fig-width: 12
-#| fig-height: 4
+#| fig-height: 5
 
 # 1,000 posterior predictions of the average fishing in each square
 preds <- posterior_epred(fishing_model, draws = 1000)
 
-# Average prediction and uncertainty (standard deviation) for each square
+# Average prediction for each square, and the difference from real fishing
 model_df <- model_df |>
   mutate(pred_mean = colMeans(preds),
-         pred_sd   = apply(preds, 2, sd))
+         diff      = log_effort - pred_mean)
 
 # Turn the table back into maps
-pred_rast <- rast(model_df[, c("x", "y", "log_effort", "pred_mean", "pred_sd")],
+pred_rast <- rast(model_df[, c("x", "y", "log_effort", "pred_mean")],
                   type = "xyz", crs = rmi_proj)
-names(pred_rast) <- c("Real fishing", "Predicted fishing", "Uncertainty (SD)")
+names(pred_rast) <- c("Real fishing", "Predicted fishing")
 
-# Map real vs. predicted, plus uncertainty
-plot(pred_rast, nc = 3)
+# Real vs. predicted, one shared legend, removed areas in grey
+ggplot() +
+  geom_spatraster(data = pred_rast) +
+  geom_sf(data = rmi_12nm, fill = "grey70", color = NA) +
+  facet_wrap(~ lyr) +
+  scale_fill_viridis_c(name = "log(fishing hours + 1)",
+                       na.value = "transparent") +
+  labs(title = "Real vs. predicted fishing effort") +
+  theme_minimal()
 ```
 
-The map models correctly predicted more fishing in the warm south and less in the north. It missed a busy spot east of the middle island, so I am guessing something like currents or food for tuna, might bring boats there.
+The left map shows the real fishing efforts and the right map shows what the model predicted. The yellow squares means more fishing efforts and dark purple means less. The model correctly predicted that more fishing effort happens in the warm south and less in the north. But it misses the busy area east of the middle island, that shows in the real map.
+
+```{r}
+#| fig-width: 7
+#| fig-height: 5
+
+# Map of the difference (real minus predicted)
+diff_rast <- rast(model_df[, c("x", "y", "diff")],
+                  type = "xyz", crs = rmi_proj)
+
+ggplot() +
+  geom_spatraster(data = diff_rast) +
+  geom_sf(data = rmi_12nm, fill = "grey70", color = NA) +
+  scale_fill_gradient2(low = "blue", mid = "white", high = "red",
+                       midpoint = 0, na.value = "transparent",
+                       name = "Real − predicted") +
+  labs(title = "Where the model under- and over-predicts fishing") +
+  theme_minimal()
+```
+
+This map looks at where the model under- and over-predicts fishing. Red is areas where boats fished more than the model guessed, blue/purple is where they fished less. Plain white squares mean the model guessed about right. The grey areas in the middle of the islands you cut out, so there was no guess there. I feel like the model couldn't predict the big red spot because I only looked at 4 ocean conditions so our conditions like currents or maybe floating fishing devices that attract tuna.
 
 ## Discussion and conclusion:
 
-Vessels in the Marshall Islands fish more in warm waters and closer to port. This matters to me because tuna fishing is one of my countrys main ways of making money.
+Vessels in the Marshall Islands fish more in warm waters and closer to port. This matters to me because tuna fishing is one of my country's main ways of making money.
 
 Limitations:
 
